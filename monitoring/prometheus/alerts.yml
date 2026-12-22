@@ -1,0 +1,24 @@
+groups:
+  - name: ai-code-review
+    rules:
+      - alert: BackendScrapeDown
+        expr: up{job="ai-code-review-assistant"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Backend metrics endpoint is unavailable
+      - alert: BackendHigh5xxRate
+        expr: (sum(rate(http_server_requests_seconds_count{job="ai-code-review-assistant",status=~"5.."}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count{job="ai-code-review-assistant"}[5m])), 0.001)) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Backend HTTP 5xx ratio exceeds 5 percent
+      - alert: BackendHighP95
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job="ai-code-review-assistant"}[5m]))) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Backend p95 request latency exceeds 1 second

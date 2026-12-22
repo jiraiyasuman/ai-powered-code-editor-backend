@@ -1,0 +1,17 @@
+**
+!pom.xml
+!src/
+!src/**
+!certificate/
+!certificate/prod-ca-2021.crt
+**/.env
+**/.env.*
+**/*.key
+**/*.jks
+**/*.p12
+**/credentials.json
+**/client_secret*.json
+**/*.log
+target/
+private-storage/
+.git/
