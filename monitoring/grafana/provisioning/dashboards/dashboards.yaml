@@ -1,4 +1,5 @@
 apiVersion: 1
+
 providers:
   - name: AI Code Review
     orgId: 1
@@ -7,5 +8,6 @@ providers:
     disableDeletion: false
     allowUiUpdates: false
     updateIntervalSeconds: 30
+
     options:
       path: /var/lib/grafana/dashboards

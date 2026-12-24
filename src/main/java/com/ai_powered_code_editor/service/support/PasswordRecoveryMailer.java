@@ -15,12 +15,17 @@ public class PasswordRecoveryMailer {
 
     public PasswordRecoveryMailer(GoogleMailClient sender, RecoveryTokenCipher cipher,
             @Value("${app.password-reset.frontend-url}") String frontend,
-            @Value("${app.password-reset.from}") String from) {
+            @Value("${app.password-reset.from}") String from,
+            @Value("${app.password-reset.allow-local-http:false}") boolean allowLocalHttp) {
         this.sender = sender; this.cipher = cipher; this.frontend = URI.create(frontend); this.from = from;
-        if (!"https".equalsIgnoreCase(this.frontend.getScheme()) || this.frontend.getHost() == null
+        String host = this.frontend.getHost();
+        boolean loopback = "localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host);
+        boolean approvedScheme = "https".equalsIgnoreCase(this.frontend.getScheme())
+                || (allowLocalHttp && loopback && "http".equalsIgnoreCase(this.frontend.getScheme()));
+        if (!approvedScheme || host == null || host.toLowerCase(java.util.Locale.ROOT).endsWith(".example")
                 || this.frontend.getRawQuery() != null || this.frontend.getRawFragment() != null
                 || this.frontend.getRawUserInfo() != null || from.isBlank()) {
-            throw new IllegalArgumentException("An approved HTTPS reset page and sender are required");
+            throw new IllegalArgumentException("An approved HTTPS reset page and sender are required (loopback HTTP requires explicit local opt-in)");
         }
     }
 

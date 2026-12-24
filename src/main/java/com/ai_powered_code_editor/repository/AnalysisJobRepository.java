@@ -42,6 +42,32 @@ public interface AnalysisJobRepository extends JpaRepository<AnalysisJob, UUID> 
     List<AnalysisJob> lockClaimableJobs(@Param("now") Instant now,
                                         @Param("batchSize") int batchSize);
 
+    // Review consumers must never claim documentation/export jobs.
+    @Query(value = """
+            SELECT j.* FROM analysis_jobs j
+            WHERE j.job_type = 'REVIEW' AND
+                ((j.status = 'QUEUED' AND j.available_at <= :now)
+                 OR (j.status = 'RUNNING' AND j.lease_until <= :now))
+            ORDER BY j.available_at, j.id
+            LIMIT :batchSize
+            FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    List<AnalysisJob> lockClaimableReviewJobs(@Param("now") Instant now,
+                                              @Param("batchSize") int batchSize);
+
+    // Dedicated consumer for DOCUMENTATION and EXPORT; never claims REVIEW.
+    @Query(value = """
+            SELECT j.* FROM analysis_jobs j
+            WHERE j.job_type IN ('DOCUMENTATION','EXPORT') AND
+                ((j.status = 'QUEUED' AND j.available_at <= :now)
+                 OR (j.status = 'RUNNING' AND j.lease_until <= :now))
+            ORDER BY j.available_at, j.id
+            LIMIT :batchSize
+            FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    List<AnalysisJob> lockClaimableArtifactJobs(@Param("now") Instant now,
+                                                @Param("batchSize") int batchSize);
+
     // INTERNAL WORKER ONLY. Fence stale workers using the claim token.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

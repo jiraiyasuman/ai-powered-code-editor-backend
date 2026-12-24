@@ -2,7 +2,7 @@ package com.ai_powered_code_editor.service.impl;
 
 import com.ai_powered_code_editor.cache.*;
 import com.ai_powered_code_editor.dto.common.PageResponse;
-import com.ai_powered_code_editor.dto.response.AnalysisJobResponse;
+import com.ai_powered_code_editor.dto.response.*;
 import com.ai_powered_code_editor.dto.response.ReviewStatusResponse;
 import com.ai_powered_code_editor.dto.response.ReportExportResponse;
 import com.ai_powered_code_editor.entity.*;
@@ -14,6 +14,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.time.*;
@@ -65,7 +66,15 @@ public class AnalysisJobServiceImpl implements AnalysisJobService {
         return links.findByReview_IdAndReview_Project_User_Id(j.getReview().getId(),owner(j),PageRequest.of(0,20)).getContent();
     }
     @Override @Transactional public Optional<Claim> claimNext() {
-        var candidates=jobs.lockClaimableJobs(Instant.now(),1);
+        return claim(jobs.lockClaimableJobs(Instant.now(),1));
+    }
+    @Override @Transactional public Optional<Claim> claimNextReview() {
+        return claim(jobs.lockClaimableReviewJobs(Instant.now(),1));
+    }
+    @Override @Transactional public Optional<Claim> claimNextArtifact() {
+        return claim(jobs.lockClaimableArtifactJobs(Instant.now(),1));
+    }
+    private Optional<Claim> claim(List<AnalysisJob> candidates) {
         if(candidates.isEmpty())return Optional.empty();
         AnalysisJob j=candidates.get(0);
         if(j.getAttempts()>=MAX_ATTEMPTS) {
@@ -173,6 +182,30 @@ public class AnalysisJobServiceImpl implements AnalysisJobService {
             d.setReview(j.getReview());d.setDocType(e.getKey());d.setContent(e.getValue());docs.save(d);
         }
         done(j);
+    }
+    @Override @Transactional public ExportSnapshot exportSnapshot(UUID id,UUID token) {
+        AnalysisJob j=live(id,token,JobType.EXPORT);
+        export(j); // validates that the export belongs to this review
+        Review r=j.getReview();
+        UUID owner=owner(j),rid=r.getId();
+        var aggregate=metrics.findByReview_IdAndReview_Project_User_IdAndSourceFileIdIsNull(rid,owner)
+                .map(ServiceSupport::metric).orElse(null);
+        var perFile=metrics.findByReview_IdAndReview_Project_User_IdAndSourceFileIdIsNotNull(
+                rid,owner,PageRequest.of(0,20,Sort.by("id"))).map(ServiceSupport::metric).getContent();
+        // Caps protect heap; the report explicitly labels omitted findings.
+        var page=findings.findByReviewFile_Review_IdAndReviewFile_Review_Project_User_Id(
+                rid,owner,PageRequest.of(0,250,Sort.by("id")));
+        var latest=new ArrayList<DocumentationResponse>();
+        for(DocumentationType type:DocumentationType.values()) {
+            docs.findByReview_IdAndReview_Project_User_IdAndDocType(rid,owner,type,
+                    PageRequest.of(0,1,Sort.by(Sort.Order.desc("createdAt"),Sort.Order.desc("id"))))
+                    .stream().findFirst().map(ServiceSupport::doc).ifPresent(latest::add);
+        }
+        var sources=members(j).stream().map(l->new SourceInput(l.getSourceFile().getId(),
+                l.getSourceFile().getFileName(),l.getSourceFile().getStorageKey())).toList();
+        return new ExportSnapshot(r.getProject().getProjectName(),ServiceSupport.review(r),aggregate,
+                List.copyOf(perFile),page.map(ServiceSupport::finding).getContent(),page.getTotalElements(),
+                List.copyOf(latest),sources);
     }
     @Override @Transactional public void completeExport(UUID id,UUID token,byte[] pdf) {
         AnalysisJob j=live(id,token,JobType.EXPORT);

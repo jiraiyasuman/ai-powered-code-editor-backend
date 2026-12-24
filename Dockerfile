@@ -1,5 +1,26 @@
+
 # ==========================================================
-# STAGE 1: BUILD SPRING BOOT APPLICATION
+# STAGE 1: JAVASCRIPT AND PYTHON ANALYZER TOOLS
+# ==========================================================
+
+FROM node:22-bullseye-slim AS analyzers
+
+WORKDIR /analyzer-tools
+
+COPY analyzer-tools/package*.json ./
+
+# Use deterministic installation when a lockfile is available
+RUN if [ -f package-lock.json ]; then \
+        npm ci --omit=dev --ignore-scripts --no-audit --no-fund; \
+    else \
+        npm install --omit=dev --ignore-scripts --no-audit --no-fund; \
+    fi
+
+COPY analyzer-tools/python_analyzer.py \
+     analyzer-tools/javascript_analyzer.cjs ./
+
+# ==========================================================
+# STAGE 2: BUILD SPRING BOOT APPLICATION
 # Java 17 + Maven
 # ==========================================================
 
@@ -7,10 +28,22 @@ FROM maven:3.9-eclipse-temurin-17 AS build
 
 WORKDIR /build
 
-# Copy approved project files
+# ==========================================================
+# MAVEN DEPENDENCY CACHING
+# ==========================================================
+
 COPY pom.xml ./
+
+RUN mvn -B -ntp dependency:go-offline
+
+# ==========================================================
+# COPY APPLICATION SOURCE CODE
+# ==========================================================
+
 COPY src ./src
-COPY certificate/prod-ca-2021.crt ./certificate/prod-ca-2021.crt
+
+COPY certificate/prod-ca-2021.crt \
+     ./certificate/prod-ca-2021.crt
 
 # ==========================================================
 # VALIDATE BUILD CONTEXT
@@ -18,7 +51,7 @@ COPY certificate/prod-ca-2021.crt ./certificate/prod-ca-2021.crt
 
 RUN set -eu; \
     if [ ! -f pom.xml ]; then \
-        echo "ERROR: pom.xml missing. Check Railway Root Directory." >&2; \
+        echo "ERROR: pom.xml missing. Check Render Root Directory." >&2; \
         exit 1; \
     fi; \
     if [ ! -d src/main/java ] || \
@@ -37,7 +70,7 @@ RUN set -eu; \
     echo "Build context verified successfully."
 
 # ==========================================================
-# BUILD APPLICATION
+# BUILD SPRING BOOT APPLICATION
 # ==========================================================
 
 RUN mvn -B -ntp -DskipTests clean package
@@ -66,19 +99,23 @@ RUN set -eu; \
     echo "Executable Spring Boot JAR verified successfully."
 
 # ==========================================================
-# STAGE 2: PRODUCTION RUNTIME
+# STAGE 3: PRODUCTION RUNTIME
 # ==========================================================
 
 FROM eclipse-temurin:17-jre-jammy AS runtime
 
 WORKDIR /app
 
-# Install runtime dependencies
-# Create non-root application user
+# ==========================================================
+# INSTALL RUNTIME DEPENDENCIES
+# ==========================================================
+
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         curl \
         ca-certificates \
+        python3 \
+        libstdc++6 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -g 10001 app \
     && useradd -u 10001 -g app -M -s /usr/sbin/nologin app \
@@ -88,7 +125,7 @@ RUN apt-get update \
     && chmod 750 /app/private-storage
 
 # ==========================================================
-# COPY APPLICATION JAR
+# COPY EXECUTABLE APPLICATION JAR
 # ==========================================================
 
 COPY --from=build --chown=10001:10001 \
@@ -104,6 +141,35 @@ COPY --from=build --chown=10001:10001 \
     /app/certificate/prod-ca-2021.crt
 
 # ==========================================================
+# COPY NODE.JS AND ANALYZER TOOLS
+# ==========================================================
+
+COPY --from=analyzers \
+    /usr/local/bin/node /usr/local/bin/node
+
+COPY --from=analyzers \
+    /analyzer-tools /app/analyzer-tools
+
+# ==========================================================
+# VALIDATE ANALYZER RUNTIME
+# ==========================================================
+
+RUN java -version \
+    && python3 --version \
+    && node --version \
+    && test -f /app/analyzer-tools/python_analyzer.py \
+    && test -f /app/analyzer-tools/javascript_analyzer.cjs
+
+# ==========================================================
+# ANALYZER CONFIGURATION
+# ==========================================================
+
+ENV ANALYZER_TOOLS_DIRECTORY=/app/analyzer-tools
+ENV ANALYZER_PYTHON_COMMAND=python3
+ENV ANALYZER_NODE_COMMAND=/usr/local/bin/node
+ENV APP_ANALYSIS_PYTHON_COMMAND=python3
+
+# ==========================================================
 # NON-ROOT EXECUTION
 # ==========================================================
 
@@ -116,16 +182,15 @@ USER 10001:10001
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70.0 -XX:+ExitOnOutOfMemoryError -Djava.io.tmpdir=/tmp -Dfile.encoding=UTF-8 -Duser.timezone=UTC"
 
 # ==========================================================
-# SPRING BOOT RUNTIME CONFIGURATION
+# SPRING BOOT PRODUCTION CONFIGURATION
 # ==========================================================
 
 ENV SPRING_PROFILES_ACTIVE=prod
-
 ENV PRIVATE_STORAGE_DIRECTORY=/app/private-storage
 
 # ==========================================================
 # APPLICATION PORT
-# Railway dynamically assigns PORT
+# Render dynamically assigns PORT
 # ==========================================================
 
 EXPOSE 8081

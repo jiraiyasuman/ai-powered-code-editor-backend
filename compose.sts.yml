@@ -1,0 +1,7 @@
+# Start infrastructure without the containerized Spring Boot application.
+services:
+  redis:
+    ports: ["127.0.0.1:6379:6379"]
+  prometheus:
+    volumes:
+      - ./monitoring/prometheus/prometheus-sts.yml:/etc/prometheus/prometheus.yml:ro

@@ -211,6 +211,15 @@ public class AuthServiceImpl implements AuthService {
 
         UUID family = existing.getFamilyId();
 
+        // Reject legacy seven-day sessions, even if a token was rotated recently.
+        // Every new login has a fixed 15-minute family expiry; refresh never extends it.
+        Instant familyCreatedAt = refreshTokenRepository
+                .findFamilyCreatedAt(owner, family).orElseThrow(this::invalid);
+        if (existing.getExpiresAt().isAfter(familyCreatedAt.plus(properties.refreshTtl()))) {
+            log.warn("Refresh rejected: legacy session exceeds maximum lifetime");
+            throw invalid();
+        }
+
         // Verify whether the session family is blacklisted.
         if (blacklistService.isFamilyRevoked(family)) {
 

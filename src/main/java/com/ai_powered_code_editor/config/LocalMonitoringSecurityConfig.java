@@ -13,16 +13,23 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 
 @Configuration
-@Profile("observability-local")
+@Profile("observability-local & !prod")
 public class LocalMonitoringSecurityConfig {
 
     @Value("${management.server.port:8082}")
     private int managementPort;
 
+    @Value("${server.port:8081}")
+    private int applicationPort;
+
     @Bean
     @Order(1)
     public SecurityFilterChain actuatorSecurityFilterChain(
             HttpSecurity http) throws Exception {
+
+        if (managementPort <= 0 || managementPort == applicationPort) {
+            throw new IllegalStateException("Local monitoring requires a separate management port");
+        }
 
         var endpoints = new OrRequestMatcher(
                 EndpointRequest.toLinks(),

@@ -1,0 +1,5 @@
+# Replace the existing values, do not append duplicate keys.
+app.jwt.access-ttl=15m
+app.jwt.refresh-ttl=15m
+app.password-reset.frontend-url=${PASSWORD_RESET_FRONTEND_URL}
+app.password-reset.allow-local-http=${PASSWORD_RESET_ALLOW_LOCAL_HTTP:false}

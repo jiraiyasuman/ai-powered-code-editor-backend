@@ -42,7 +42,8 @@ public class JwtConfig {
             OAuth2TokenValidatorResult validated = defaults.validate(jwt);
             if (validated.hasErrors()) return validated;
             try {
-                if (jwt.getExpiresAt() == null || jwt.getIssuedAt() == null
+                if (jwt.getExpiresAt() == null || !jwt.getExpiresAt().isAfter(Instant.now())
+                        || jwt.getIssuedAt() == null
                         || jwt.getNotBefore() == null
                         || jwt.getIssuedAt().isAfter(Instant.now().plus(TokenBlacklistService.CLOCK_SKEW))
                         || jwt.getExpiresAt().isAfter(jwt.getIssuedAt().plus(props.accessTtl()))

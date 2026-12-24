@@ -15,3 +15,9 @@
 target/
 private-storage/
 .git/
+
+!analyzer-tools/
+!analyzer-tools/package.json
+!analyzer-tools/python_analyzer.py
+!analyzer-tools/javascript_analyzer.cjs
+analyzer-tools/node_modules/

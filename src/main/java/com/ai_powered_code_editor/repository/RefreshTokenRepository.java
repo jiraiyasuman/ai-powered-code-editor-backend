@@ -13,6 +13,10 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
     @Query("select r.user.id from RefreshToken r where r.tokenHash = :hash")
     Optional<UUID> findOwnerId(@Param("hash") String hash);
 
+    // Earliest family record anchors the original login, not the latest rotation.
+    @Query("select min(r.createdAt) from RefreshToken r where r.user.id = :owner and r.familyId = :family")
+    Optional<Instant> findFamilyCreatedAt(@Param("owner") UUID owner, @Param("family") UUID family);
+
     @Modifying
     @Query("update RefreshToken r set r.revokedAt = :now, r.updatedAt = :now, r.updatedBy = 'SYSTEM' where r.user.id = :owner and r.familyId = :family and r.revokedAt is null")
     int revokeFamily(@Param("owner") UUID owner, @Param("family") UUID family, @Param("now") Instant now);

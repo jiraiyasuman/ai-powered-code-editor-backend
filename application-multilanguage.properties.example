@@ -1,0 +1,11 @@
+# Append these to existing application.properties.
+app.analysis.tools-directory=${ANALYZER_TOOLS_DIRECTORY:./analyzer-tools}
+app.analysis.python-command=${ANALYZER_PYTHON_COMMAND:python}
+app.analysis.node-command=${ANALYZER_NODE_COMMAND:node}
+
+# Keep the existing worker settings, or append if missing.
+app.analysis.worker-enabled=true
+app.analysis.poll-delay-ms=2000
+app.analysis.ai-enabled=true
+app.analysis.artifact-worker-enabled=true
+app.analysis.artifact-poll-delay-ms=2000

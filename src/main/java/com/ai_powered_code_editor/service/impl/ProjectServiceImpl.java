@@ -31,8 +31,11 @@ public class ProjectServiceImpl implements ProjectService {
     @Override @Transactional
     public ProjectResponse create(UUID owner, CreateProjectRequest q) {
         validation.validateCreateProject(q);
-        if (q.language() != ProgrammingLanguage.JAVA || q.uploadType() == UploadType.GITHUB)
-            throw bad("Only Java file and snippet projects are enabled");
+        // All ProgrammingLanguage values are enabled for file and snippet submissions.
+        // Repository import requires its own ingestion pipeline and remains unsupported.
+        if (q.uploadType() != UploadType.FILE && q.uploadType() != UploadType.SNIPPET) {
+            throw bad("Only file and snippet projects are enabled; GitHub import is unsupported");
+        }
         User user = users.findById(owner).filter(User::isEnabled).orElseThrow(ServiceSupport::missing);
         Project p = new Project();
         p.setUser(user); p.setProjectName(q.projectName().strip()); p.setDescription(q.description());

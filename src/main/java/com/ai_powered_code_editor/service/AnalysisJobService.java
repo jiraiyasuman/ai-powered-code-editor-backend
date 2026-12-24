@@ -1,7 +1,7 @@
 package com.ai_powered_code_editor.service;
 
 import com.ai_powered_code_editor.dto.common.PageResponse;
-import com.ai_powered_code_editor.dto.response.AnalysisJobResponse;
+import com.ai_powered_code_editor.dto.response.*;
 import com.ai_powered_code_editor.enums.*;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -26,6 +26,16 @@ public interface AnalysisJobService {
                         List<FindingResult> findings, List<MetricResult> metrics) {}
 
     Optional<Claim> claimNext();
+    Optional<Claim> claimNextReview();
+    Optional<Claim> claimNextArtifact();
+
+    // Immutable, owner-fenced snapshot; no entities/lazy proxies or source bytes.
+    record ExportSnapshot(String projectName, ReviewSummaryResponse review,
+                          ReviewMetricResponse aggregate, List<ReviewMetricResponse> fileMetrics,
+                          List<ReviewFindingResponse> findings, long totalFindings,
+                          List<DocumentationResponse> documents, List<SourceInput> files) {}
+    ExportSnapshot exportSnapshot(UUID jobId, UUID token);
+
     void renew(UUID jobId, UUID token);
     void completeReview(UUID jobId, UUID token, ReviewResult result);
     void completeDocumentation(UUID jobId, UUID token, Map<DocumentationType,String> documents);

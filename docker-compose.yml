@@ -11,7 +11,7 @@ services:
       SPRING_PROFILES_ACTIVE: observability-local
       PORT: "8081"
       SERVER_PORT: "8081"
-      DB_URL: "jdbc:postgresql://aws-1-eu-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=/app/certificate/prod-ca-2021.crt"
+      DB_URL: "${DB_DOCKER_URL:-jdbc:postgresql://aws-1-eu-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=/app/certificate/prod-ca-2021.crt}"
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_USERNAME: default
@@ -22,17 +22,27 @@ services:
       PRIVATE_STORAGE_DIRECTORY: /app/private-storage
       MANAGEMENT_PORT: "8082"
       MANAGEMENT_BIND_ADDRESS: "0.0.0.0"
-      OTEL_EXPORT_ENABLED: "true"
+      OTEL_EXPORT_ENABLED: "${OTEL_EXPORT_ENABLED:-true}"
+      OTEL_STARTUP_PROBE_ATTEMPTS: "15"
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://otel-collector:4318/v1/traces"
       OTEL_SAMPLING_PROBABILITY: "${OTEL_SAMPLING_PROBABILITY:-1.0}"
       APP_ENVIRONMENT: local-compose
-    ports: ["127.0.0.1:8081:8081"]
+    ports:
+      - "127.0.0.1:8081:8081"
+      - "127.0.0.1:8082:8082"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "8", "http://127.0.0.1:8082/actuator/health/readiness"]
+      interval: 15s
+      timeout: 10s
+      retries: 8
+      start_period: 60s
     volumes: ["source_storage:/app/private-storage"]
     depends_on:
       redis:
         condition: service_healthy
       otel-collector:
         condition: service_started
+        restart: true
     networks: [application, monitoring]
     stop_grace_period: 40s
 
@@ -84,24 +94,38 @@ services:
     image: grafana/tempo:2.7.1
     restart: unless-stopped
     command: ["-config.file=/etc/tempo.yaml"]
-    volumes: ["./monitoring/tempo/tempo.yaml:/etc/tempo.yaml:ro"]
+    volumes:
+      - ./monitoring/tempo/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo_data:/var/tempo
     networks: [monitoring]
 
   grafana:
     image: grafana/grafana:11.5.2
+
     restart: unless-stopped
+
     environment:
-      GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}"
-      GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_AUTH_ANONYMOUS_ENABLED: "false"
+     GF_SECURITY_ADMIN_USER: admin
+     GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}"
+     GF_USERS_ALLOW_SIGN_UP: "false"
+     GF_AUTH_ANONYMOUS_ENABLED: "false"
+
+    ports:
+     - "127.0.0.1:3000:3000"
+
     volumes:
-      - grafana_data:/var/lib/grafana
-      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
-    ports: ["127.0.0.1:3000:3000"]
-    depends_on: [prometheus, tempo]
-    networks: [monitoring]
+     - grafana_data:/var/lib/grafana
+
+     - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+
+     - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+    depends_on:
+     - prometheus
+     - tempo
+
+    networks:
+     - monitoring
 
 networks:
   application:
@@ -114,3 +138,4 @@ volumes:
   redis_data:
   prometheus_data:
   grafana_data:
+  tempo_data:
