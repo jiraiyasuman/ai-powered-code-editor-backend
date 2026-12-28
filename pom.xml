@@ -81,7 +81,6 @@
 			<groupId>org.flywaydb</groupId>
 			<artifactId>flyway-database-postgresql</artifactId>
 		</dependency>
-
 		<!-- Authentication, authorization, BCrypt and Nimbus JOSE/JWT.
              Use JwtEncoder/JwtDecoder from Spring Security; no duplicate JJWT stack. -->
 		<dependency>
@@ -97,13 +96,11 @@
 			<artifactId>bucket4j_jdk17-core</artifactId>
 			<version>${bucket4j.version}</version>
 		</dependency>
-
 		<dependency>
 			<groupId>com.bucket4j</groupId>
 			<artifactId>bucket4j_jdk17-redis-common</artifactId>
 			<version>${bucket4j.version}</version>
 		</dependency>
-
 		<dependency>
 			<groupId>com.bucket4j</groupId>
 			<artifactId>bucket4j_jdk17-lettuce</artifactId>

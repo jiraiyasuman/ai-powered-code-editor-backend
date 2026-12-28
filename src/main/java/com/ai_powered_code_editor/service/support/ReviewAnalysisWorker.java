@@ -74,25 +74,52 @@ public class ReviewAnalysisWorker {
         int parsed=0, staticComplete=0, aiDone=0, aiAttempts=0, totalLines=0, classes=0, calls=0, complexity=0, callableLines=0;
         var findings=new LinkedHashMap<String,FindingResult>();
         var metrics=new ArrayList<MetricResult>();
+        var diagnostics=new LinkedHashMap<String,Integer>();
+        boolean providerBlocked=false;
         for(var file:claim.files()) {
             if(lost.get() || Thread.currentThread().isInterrupted()) throw new IllegalStateException("Worker interrupted");
-            String code=new String(storage.read(file.storageKey()),StandardCharsets.UTF_8);
-            var result=analyzers.analyze(file.id(),file.fileName(),code);
+            String code;
+            try { code=new String(storage.read(file.storageKey()),StandardCharsets.UTF_8); }
+            catch(RuntimeException e) {
+                log.warn("Private source read failed: reviewId={} reason=CHECK_PERSISTENT_STORAGE",claim.reviewId());
+                throw e;
+            }
+            JavaReviewAnalyzer.Result result;
+            try { result=analyzers.analyze(file.id(),file.fileName(),code); }
+            catch(RuntimeException e) {
+                if(Thread.currentThread().isInterrupted()) throw e;
+                diagnostics.merge("STATIC_PARSER_UNAVAILABLE",1,Integer::sum);
+                log.warn("Static parser unavailable: reviewId={} language={} errorType={}",claim.reviewId(),LanguageAnalyzerFactory.languageOf(file.fileName()),e.getClass().getSimpleName());
+                int lines=Math.toIntExact(code.lines().count());
+                metrics.add(new MetricResult(file.id(),lines,null,null,null,null,null,"parser-unavailable"));
+                totalLines+=lines;
+                if(requested) diagnostics.merge("AI_SKIPPED_STATIC_FAILURE",1,Integer::sum);
+                continue;
+            }
             var m=result.metric(); metrics.add(m);totalLines+=m.totalLines();
             result.findings().forEach(f->findings.putIfAbsent(f.fingerprint(),f));
+            if(!result.parsed()) diagnostics.merge("STATIC_SYNTAX_REJECTED",1,Integer::sum);
+            else if(result.truncated()) diagnostics.merge("STATIC_COVERAGE_LIMIT",1,Integer::sum);
             if(result.parsed()) {
                 parsed++; if(!result.truncated()) staticComplete++;
                 classes+=m.classCount();calls+=m.functionCount();complexity+=m.cyclomaticComplexity();callableLines+=result.callableLines();
             }
             // Bound remote workload; omitted files are reflected in coverage.
-            if(requested && allowAi && result.parsed() && code.length()<=16000 && aiAttempts<4) {
+            if(requested && allowAi && !providerBlocked && result.parsed() && code.length()<=16000 && aiAttempts<4) {
                 aiAttempts++;
                 try {
                     ai.analyze(file.id(),LanguageAnalyzerFactory.languageOf(file.fileName()),code).forEach(f->findings.putIfAbsent(f.fingerprint(),f));
                     aiDone++;
                 } catch(Exception e) {
-                    log.warn("AI review unavailable: reviewId={} errorType={}",claim.reviewId(),e.getClass().getSimpleName());
+                    String reason=AiReviewAnalyzer.failureReason(e);
+                    diagnostics.merge(reason,1,Integer::sum);
+                    log.warn("AI review unavailable: reviewId={} reason={} errorType={}",claim.reviewId(),reason,e.getClass().getSimpleName());
+                    if(Set.of("AI_AUTH_FAILED","AI_QUOTA_EXHAUSTED","AI_REQUEST_REJECTED","AI_MODEL_UNAVAILABLE").contains(reason))
+                        providerBlocked=true;
                 }
+            } else if(requested) {
+                String reason=!allowAi?"AI_DISABLED":providerBlocked?"AI_PROVIDER_BLOCKED":!result.parsed()?"AI_SKIPPED_SYNTAX":code.length()>16000?"AI_FILE_SIZE_LIMIT":"AI_FILE_COUNT_LIMIT";
+                diagnostics.merge(reason,1,Integer::sum);
             }
         }
         int size=claim.files().size();
@@ -104,7 +131,8 @@ public class ReviewAnalysisWorker {
             null,JavaReviewAnalyzer.average(callableLines,calls),"multi-ast-v1"));
         String summary="Static analysis parsed "+parsed+" of "+size+" files. Static status: "+staticStatus
             +". AI status: "+aiStatus+" ("+aiDone+" of "+size+" files). Findings: "+findings.size()
-            +". Score is a rule-based heuristic, not a guarantee of correctness; AI findings require verification.";
+            +". Score is a rule-based heuristic, not a guarantee of correctness; AI findings require verification."
+            +(diagnostics.isEmpty()?"":" Diagnostics: "+diagnostics+".");
         return new ReviewResult(status,parsed==0?null:JavaReviewAnalyzer.score(findings.values()),summary,"review-rules-v1",
             parsed,staticStatus,aiStatus,List.copyOf(findings.values()),metrics);
     }
