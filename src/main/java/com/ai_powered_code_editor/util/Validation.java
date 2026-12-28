@@ -83,10 +83,21 @@ public class Validation {
         }
     }
 
+    private void personalName(Map<String, String> errors, String value, boolean required) {
+        if (value == null && !required) return;
+        if (value == null || value.isBlank()) {
+            reject(errors, "name", "Full name is required");
+        } else if (value.length() > 100) {
+            reject(errors, "name", "Name must not exceed 100 characters");
+        } else if (!value.matches("[A-Za-z]+(?: +[A-Za-z]+)*")) {
+            reject(errors, "name", "Name must contain only letters (A-Z, a-z) and spaces between words");
+        }
+    }
+
     // 1. Registration (single USER role; no role submitted by the client)
     public void validateRegistration(UserRegistrationRequest request) {
         var errors = check(request);
-        text(errors, "name", request.name());
+        personalName(errors, request.name(), true);
         newPassword(errors, "password", request.password());
         finish("registration", errors);
     }
@@ -126,7 +137,7 @@ public class Validation {
     // 6. Profile PATCH: null = unchanged.
     public void validateUpdateProfile(UpdateProfileRequest request) {
         var errors = check(request);
-        text(errors, "name", request.name());
+        personalName(errors, request.name(), false);
         text(errors, "email", request.email());
         if (request.name() == null && request.email() == null) {
             reject(errors, "request", "Supply at least one profile field to update");
